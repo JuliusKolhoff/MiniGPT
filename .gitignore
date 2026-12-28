@@ -1,0 +1,6 @@
+/.venv
+/bigram.py
+/input.txt
+/main.ipynb
+/model.pt
+/TinyStories-train.txt
