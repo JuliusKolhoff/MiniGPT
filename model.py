@@ -7,6 +7,8 @@ n_embd = 384
 n_head = 6
 n_layer = 6
 dropout = 0.2
+temperature = 0.8
+
 
 class Head(nn.Module):
 
@@ -19,8 +21,8 @@ class Head(nn.Module):
     def forward(self, x):
         k, q, v = self.key(x), self.query(x), self.value(x)
         return F.scaled_dot_product_attention(
-            q, k, v, is_causal=True,
-            dropout_p=dropout if self.training else 0.0)
+            q, k, v, is_causal=True, dropout_p=dropout if self.training else 0.0
+        )
 
 
 class MultiHeadAttention(nn.Module):
@@ -96,7 +98,7 @@ class GPTLanguageModel(nn.Module):
     def generate(self, idx, max_new_tokens):
         for _ in range(max_new_tokens):
             logits, _ = self(idx[:, -block_size:])
-            probs = F.softmax(logits[:, -1, :], dim=-1)
+            probs = F.softmax(logits[:, -1, :] / temperature, dim=-1)
             idx_next = torch.multinomial(probs, num_samples=1)
             idx = torch.cat((idx, idx_next), dim=1)
         return idx
