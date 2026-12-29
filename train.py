@@ -4,8 +4,8 @@ from model import GPTLanguageModel, block_size
 from tokenizer import BPE
 
 batch_size = 64
-max_iters = 3000
-eval_interval = 500
+max_iters = 12000
+eval_interval = 1000
 eval_iters = 200
 learning_rate = 3e-4
 data_path = "train_data/TinyStories-train.txt"
@@ -36,31 +36,16 @@ def estimate_loss(model, splits):
 def main():
     torch.manual_seed(1337)
 
-    # with open(data_path, "r", encoding="utf-8") as f:
-    #     text = f.read()
-
-    with open("train_data/TinyStories-train.txt", "r", encoding="utf-8") as f:
-        text = f.read(100_000_000)
-
-    tokenizer = BPE(5000, ["<|endoftext|>"])
-    tokenizer.train([text])
-    tokenizer.save("bpe.json")
-
     tokenizer = BPE.load("bpe.json")
-    # print(len(tokenizer), len(tokenizer.merges))
+    data = torch.load("encoded_train_data/TinyStories-train.pt")
 
-    # encode in chunks and store as int16 to save a lot of RAM
-    chunk = 10_000_000
-    data = torch.cat(
-        [
-            torch.tensor(tokenizer.encode(text[i : i + chunk]), dtype=torch.int16)
-            for i in range(0, len(text), chunk)
-        ]
-    )
     n = int(0.9 * len(data))
     splits = {"train": data[:n], "val": data[n:]}
 
     model = GPTLanguageModel(len(tokenizer)).to(device)
+    model.load_state_dict(
+        torch.load("model.pt", map_location=device, weights_only=True)
+    )
     print(sum(p.numel() for p in model.parameters()) / 1e6, "M parameters")
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 

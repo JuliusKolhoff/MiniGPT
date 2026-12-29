@@ -5,3 +5,5 @@
 /model.pt
 /TinyStories-train.txt
 /__pycache__
+/test.py
+/encoded_train_data

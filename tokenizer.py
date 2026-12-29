@@ -1,7 +1,10 @@
 import json
+from pathlib import Path
 import re
-import string
+import torch
 from typing import Iterable
+
+WORD_PATTERN = re.compile(r" ?\w+| ?[^\w\s]+|\s")
 
 
 class CharTokenizer:
@@ -48,6 +51,33 @@ class BPE:
         self._add_token("<unk>")
         self._init_alphabet()
 
+    @classmethod
+    def generate_encoded_file(
+        cls,
+        data_path: str,
+        retrain_tokenizer: bool,
+        vocab_size: int,
+        special_tokens: list[str] | None = None,
+    ) -> Path:
+        """Encode a text file and save the token IDs (optionally retraining)."""
+        with open(data_path, "r", encoding="utf-8") as f:
+            text = f.read(50_000_000)
+
+        if retrain_tokenizer:
+            tokenizer = cls(vocab_size, special_tokens)
+            tokenizer.train([text])
+            tokenizer.save("bpe.json")
+        else:
+            tokenizer = cls.load("bpe.json")
+
+        out_dir = Path("encoded_train_data")
+        out_dir.mkdir(exist_ok=True)
+        out_path = out_dir / (Path(data_path).stem + ".pt")
+
+        data = torch.tensor(tokenizer.encode(text), dtype=torch.int16)
+        torch.save(data, out_path)
+        return out_path
+
     def _init_alphabet(self) -> None:
         for i in range(128):
             self._add_token(chr(i))
@@ -69,33 +99,35 @@ class BPE:
 
     # ── Training ─────────────────────────────────────────────
     def train(self, texts: Iterable[str]) -> None:
-        tokens = [
-            list(part)
-            for text in texts
-            for part in self._split_specials(text)
-            if part not in self._specials
-        ]
+        word_counts: dict[str, int] = {}
+        for text in texts:
+            for part in self._split_specials(text):
+                if part in self._specials:
+                    continue
+                for word in WORD_PATTERN.findall(part):
+                    word_counts[word] = word_counts.get(word, 0) + 1
 
-        for ch in sorted({ch for text in tokens for ch in text}):
+        words = [list(word) for word in word_counts]
+        counts = list(word_counts.values())
+
+        for ch in sorted({ch for word in words for ch in word}):
             self._add_token(ch)
 
         while len(self._vocab) < self._vocab_size:
-            freqs = self._count_pair_frequencies(tokens)
+            freqs = self._count_pair_frequencies(words, counts)
             pair = self._find_best_pair(freqs)
             if pair is None:
                 return
             self._merges.append(pair)
             self._add_token(self._make_new_token(pair))
-            self._merge_pair(tokens, pair)
+            self._merge_pair(words, pair)
 
-    def _count_pair_frequencies(
-        self, tokens: list[list[str]]
-    ) -> dict[tuple[str, str], int]:
-        result: dict[tuple[str, str], int] = {}
-        for text in tokens:
-            for a, b in zip(text, text[1:]):
-                result[(a, b)] = result.get((a, b), 0) + 1
-        return result
+    def _count_pair_frequencies(self, words, counts) -> dict[tuple[str, str], int]:
+        freqs: dict[tuple[str, str], int] = {}
+        for word, count in zip(words, counts):
+            for pair in zip(word, word[1:]):
+                freqs[pair] = freqs.get(pair, 0) + count
+        return freqs
 
     def _find_best_pair(
         self, freqs: dict[tuple[str, str], int]
@@ -116,17 +148,19 @@ class BPE:
 
     # ── Inference ─────────────────────────────────────────────
     def encode(self, text: str) -> list[int]:
-        """Split off special tokens, then apply merges to the rest."""
-        parts = self._split_specials(text)
-
+        """Split off special tokens, then apply merges to each unique word once."""
         unk = self._vocab["<unk>"]
-        ids = []
-        for part in parts:
+        cache: dict[str, list[int]] = {}
+        ids: list[int] = []
+        for part in self._split_specials(text):
             if part in self._specials:
                 ids.append(self._vocab[part])
-            else:
-                tokens = self._apply_merges(list(part))
-                ids.extend(self._vocab.get(t, unk) for t in tokens)
+                continue
+            for word in WORD_PATTERN.findall(part):
+                if word not in cache:
+                    tokens = self._apply_merges(list(word))
+                    cache[word] = [self._vocab.get(t, unk) for t in tokens]
+                ids.extend(cache[word])
         return ids
 
     def _apply_merges(self, chars: list[str]) -> list[str]:
