@@ -1,6 +1,24 @@
-/.venv
-/train_data
-/__pycache__
-/test.py
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Model folders: ignore everything except the config
+models/*/*
+!models/*/config.json
+
+# Data and weights that end up elsewhere
+/train_data/
+/encoded_train_data/
 *.pt
-/encoded_train_data
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets and local scripts
+.env
+/test.py

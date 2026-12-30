@@ -1,45 +1,68 @@
+"""Raw files in <model>/train  ->  tokenizer and token ids in <model>/build."""
+
+import argparse
+import hashlib
 import json
-from pathlib import Path
 
+import torch
+
+from config import ModelDir
 from tokenizer import BPE
-import train
+from whatsapp import format_chat, is_whatsapp
 
-data_path = "train_data/chat_formatted.txt"
-tokenizer_path = "whatsapp_bpe.json"
 
-out_path = BPE.generate_encoded_file(
-    data_path,
-    retrain_tokenizer=False,
-    tokenizer_path=tokenizer_path,
-    vocab_size=1000,
-    special_tokens=[
-        "<|next|>",
-        "<|ende|>",
-        "Maksym T:",
-        "Samuel:",
-        "Sarah:",
-        "Muris:",
-        "Du:",
-        "Alex:",
-        "Kiyan:",
-    ],
-)
+def prepare(model_dir, cfg, tokenizer=None):
+    files = sorted(model_dir.train.rglob("*.txt"))
+    if not files:
+        raise SystemExit(f"Put at least one .txt file into {model_dir.train}")
 
-config = {
-    "batch_size": 64,
-    "max_iters": 3000,
-    "eval_interval": 100,
-    "eval_iters": 100,
-    "learning_rate": 5e-4,
-    "block_size": 128,
-    "n_embd": 192,
-    "n_head": 6,
-    "n_layer": 4,
-    "dropout": 0.3,
-    "temperature": 0.6,
-}
+    digest = hashlib.sha256(
+        json.dumps(
+            [
+                cfg.format,
+                cfg.vocab_size,
+                cfg.special_tokens,
+                tokenizer.to_dict() if tokenizer else None,
+            ]
+        ).encode()
+    )
+    for path in files:
+        digest.update(path.read_bytes())
+    fingerprint = digest.hexdigest()
 
-with open("config.json", "w") as f:
-    json.dump(config, f, indent=4)
+    built = [model_dir.tokenizer, model_dir.data, model_dir.fingerprint]
+    if (
+        all(p.exists() for p in built)
+        and model_dir.fingerprint.read_text() == fingerprint
+    ):
+        return
 
-train.main(out_path, tokenizer_path, config)
+    print(f"Preparing {len(files)} file(s)...")
+    texts, specials = [], set(cfg.special_tokens)
+    for path in files:
+        raw = path.read_text(encoding="utf-8-sig")
+        if cfg.format == "whatsapp" or (cfg.format == "auto" and is_whatsapp(raw)):
+            text, speakers = format_chat(raw)
+            specials |= {f"{name}:" for name in speakers} | {"<|next|>", "<|ende|>"}
+        else:
+            text = raw
+        texts.append(text)
+    text = "\n".join(texts)
+
+    model_dir.dataset.parent.mkdir(exist_ok=True)
+    model_dir.dataset.write_text(text, encoding="utf-8")
+    tokenizer = tokenizer or BPE.train(text, cfg.vocab_size, sorted(specials))
+    tokenizer.save(model_dir.tokenizer)
+    data = torch.tensor(tokenizer.encode(text), dtype=torch.int32)
+    torch.save(data, model_dir.data)
+    model_dir.fingerprint.write_text(fingerprint)
+    print(f"{len(data)} tokens, vocabulary of {len(tokenizer)}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Optional: train.py runs this automatically."
+    )
+    parser.add_argument("model_dir")
+    model_dir = ModelDir(parser.parse_args().model_dir)
+    prepare(model_dir, model_dir.load_config())

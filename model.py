@@ -2,13 +2,6 @@ import torch
 import torch.nn as nn
 from torch.nn import functional as F
 
-_DEFAULT_BLOCK_SIZE = 256  # maximum context length
-_DEFAULT_N_EMBD = 384
-_DEFAULT_N_HEAD = 6
-_DEFAULT_N_LAYER = 6
-_DEFAULT_DROPOUT = 0.2
-_DEFAULT_TEMPERATURE = 0.8
-
 
 class Head(nn.Module):
     def __init__(self, head_size, n_embd, dropout):
@@ -35,8 +28,7 @@ class MultiHeadAttention(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, x):
-        out = torch.cat([h(x) for h in self.heads], dim=-1)
-        return self.dropout(self.proj(out))
+        return self.dropout(self.proj(torch.cat([h(x) for h in self.heads], dim=-1)))
 
 
 class FeedForward(nn.Module):
@@ -63,25 +55,13 @@ class Block(nn.Module):
 
     def forward(self, x):
         x = x + self.sa(self.ln1(x))
-        x = x + self.ffwd(self.ln2(x))
-        return x
+        return x + self.ffwd(self.ln2(x))
 
 
 class GPTLanguageModel(nn.Module):
-    def __init__(
-        self,
-        vocab_size,
-        *,
-        block_size=_DEFAULT_BLOCK_SIZE,
-        n_embd=_DEFAULT_N_EMBD,
-        n_head=_DEFAULT_N_HEAD,
-        n_layer=_DEFAULT_N_LAYER,
-        dropout=_DEFAULT_DROPOUT,
-        temperature=_DEFAULT_TEMPERATURE
-    ):
+    def __init__(self, vocab_size, *, block_size, n_embd, n_head, n_layer, dropout):
         super().__init__()
         self.block_size = block_size
-        self.temperature = temperature
         self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
         self.position_embedding_table = nn.Embedding(block_size, n_embd)
         self.blocks = nn.Sequential(
@@ -99,11 +79,9 @@ class GPTLanguageModel(nn.Module):
 
     def forward(self, idx, targets=None):
         B, T = idx.shape
-        tok_emb = self.token_embedding_table(idx)
-        pos_emb = self.position_embedding_table(torch.arange(T, device=idx.device))
-        x = self.ln_f(self.blocks(tok_emb + pos_emb))
+        pos = self.position_embedding_table(torch.arange(T, device=idx.device))
+        x = self.ln_f(self.blocks(self.token_embedding_table(idx) + pos))
         logits = self.lm_head(x)
-
         loss = None
         if targets is not None:
             logits = logits.view(B * T, -1)
@@ -111,10 +89,10 @@ class GPTLanguageModel(nn.Module):
         return logits, loss
 
     @torch.no_grad()
-    def generate(self, idx, max_new_tokens):
+    def generate(self, idx, max_new_tokens, temperature):
+        self.eval()
         for _ in range(max_new_tokens):
             logits, _ = self(idx[:, -self.block_size :])
-            probs = F.softmax(logits[:, -1, :] / self.temperature, dim=-1)
-            idx_next = torch.multinomial(probs, num_samples=1)
-            idx = torch.cat((idx, idx_next), dim=1)
+            probs = F.softmax(logits[:, -1, :] / temperature, dim=-1)
+            idx = torch.cat((idx, torch.multinomial(probs, num_samples=1)), dim=1)
         return idx
