@@ -56,26 +56,32 @@ class BPE:
         cls,
         data_path: str,
         retrain_tokenizer: bool,
+        tokenizer_path: str,
         vocab_size: int,
         special_tokens: list[str] | None = None,
     ) -> Path:
         """Encode a text file and save the token IDs (optionally retraining)."""
         with open(data_path, "r", encoding="utf-8") as f:
             text = f.read(50_000_000)
+        with open("train_data/chat.txt", "r", encoding="utf-8") as f:
+            text2 = f.read(50_000_000)
 
         if retrain_tokenizer:
             tokenizer = cls(vocab_size, special_tokens)
-            tokenizer.train([text])
-            tokenizer.save("bpe.json")
+            tokenizer.train([text, text2])
+            tokenizer.save(tokenizer_path)
         else:
-            tokenizer = cls.load("bpe.json")
+            tokenizer = cls.load(tokenizer_path)
 
         out_dir = Path("encoded_train_data")
         out_dir.mkdir(exist_ok=True)
         out_path = out_dir / (Path(data_path).stem + ".pt")
+        out_path2 = out_dir / (Path("train_data/chat.txt").stem + ".pt")
 
         data = torch.tensor(tokenizer.encode(text), dtype=torch.int16)
         torch.save(data, out_path)
+        data = torch.tensor(tokenizer.encode(text2), dtype=torch.int16)
+        torch.save(data, out_path2)
         return out_path
 
     def _init_alphabet(self) -> None:
@@ -165,7 +171,14 @@ class BPE:
 
     def _apply_merges(self, chars: list[str]) -> list[str]:
         """Apply the merge rules in learned order."""
-        for pair in self._merges:
+        if not hasattr(self, "_ranks"):
+            self._ranks = {p: i for i, p in enumerate(self._merges)}
+        while len(chars) > 1:
+            pair = min(
+                zip(chars, chars[1:]), key=lambda p: self._ranks.get(p, float("inf"))
+            )
+            if pair not in self._ranks:
+                break
             self._merge_pair([chars], pair)
         return chars
 

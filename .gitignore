@@ -1,9 +1,6 @@
 /.venv
-/bigram.py
 /train_data
-/main.ipynb
-/model.pt
-/TinyStories-train.txt
 /__pycache__
 /test.py
+*.pt
 /encoded_train_data

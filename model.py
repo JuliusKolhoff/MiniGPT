@@ -2,33 +2,35 @@ import torch
 import torch.nn as nn
 from torch.nn import functional as F
 
-block_size = 256  # maximum context length
-n_embd = 384
-n_head = 6
-n_layer = 6
-dropout = 0.2
-temperature = 0.8
+_DEFAULT_BLOCK_SIZE = 256  # maximum context length
+_DEFAULT_N_EMBD = 384
+_DEFAULT_N_HEAD = 6
+_DEFAULT_N_LAYER = 6
+_DEFAULT_DROPOUT = 0.2
+_DEFAULT_TEMPERATURE = 0.8
 
 
 class Head(nn.Module):
-
-    def __init__(self, head_size):
+    def __init__(self, head_size, n_embd, dropout):
         super().__init__()
         self.key = nn.Linear(n_embd, head_size, bias=False)
         self.query = nn.Linear(n_embd, head_size, bias=False)
         self.value = nn.Linear(n_embd, head_size, bias=False)
+        self.dropout = dropout
 
     def forward(self, x):
         k, q, v = self.key(x), self.query(x), self.value(x)
         return F.scaled_dot_product_attention(
-            q, k, v, is_causal=True, dropout_p=dropout if self.training else 0.0
+            q, k, v, is_causal=True, dropout_p=self.dropout if self.training else 0.0
         )
 
 
 class MultiHeadAttention(nn.Module):
-    def __init__(self, num_heads, head_size):
+    def __init__(self, num_heads, head_size, n_embd, dropout):
         super().__init__()
-        self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
+        self.heads = nn.ModuleList(
+            [Head(head_size, n_embd, dropout) for _ in range(num_heads)]
+        )
         self.proj = nn.Linear(head_size * num_heads, n_embd)
         self.dropout = nn.Dropout(dropout)
 
@@ -38,7 +40,7 @@ class MultiHeadAttention(nn.Module):
 
 
 class FeedForward(nn.Module):
-    def __init__(self, n_embd):
+    def __init__(self, n_embd, dropout):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(n_embd, 4 * n_embd),
@@ -52,10 +54,10 @@ class FeedForward(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, n_embd, n_head):
+    def __init__(self, n_embd, n_head, dropout):
         super().__init__()
-        self.sa = MultiHeadAttention(n_head, n_embd // n_head)
-        self.ffwd = FeedForward(n_embd)
+        self.sa = MultiHeadAttention(n_head, n_embd // n_head, n_embd, dropout)
+        self.ffwd = FeedForward(n_embd, dropout)
         self.ln1 = nn.LayerNorm(n_embd)
         self.ln2 = nn.LayerNorm(n_embd)
 
@@ -66,11 +68,25 @@ class Block(nn.Module):
 
 
 class GPTLanguageModel(nn.Module):
-    def __init__(self, vocab_size):
+    def __init__(
+        self,
+        vocab_size,
+        *,
+        block_size=_DEFAULT_BLOCK_SIZE,
+        n_embd=_DEFAULT_N_EMBD,
+        n_head=_DEFAULT_N_HEAD,
+        n_layer=_DEFAULT_N_LAYER,
+        dropout=_DEFAULT_DROPOUT,
+        temperature=_DEFAULT_TEMPERATURE
+    ):
         super().__init__()
+        self.block_size = block_size
+        self.temperature = temperature
         self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
         self.position_embedding_table = nn.Embedding(block_size, n_embd)
-        self.blocks = nn.Sequential(*[Block(n_embd, n_head) for _ in range(n_layer)])
+        self.blocks = nn.Sequential(
+            *[Block(n_embd, n_head, dropout) for _ in range(n_layer)]
+        )
         self.ln_f = nn.LayerNorm(n_embd)
         self.lm_head = nn.Linear(n_embd, vocab_size)
         self.apply(self._init_weights)
@@ -97,8 +113,8 @@ class GPTLanguageModel(nn.Module):
     @torch.no_grad()
     def generate(self, idx, max_new_tokens):
         for _ in range(max_new_tokens):
-            logits, _ = self(idx[:, -block_size:])
-            probs = F.softmax(logits[:, -1, :] / temperature, dim=-1)
+            logits, _ = self(idx[:, -self.block_size :])
+            probs = F.softmax(logits[:, -1, :] / self.temperature, dim=-1)
             idx_next = torch.multinomial(probs, num_samples=1)
             idx = torch.cat((idx, idx_next), dim=1)
         return idx
