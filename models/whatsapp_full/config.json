@@ -1,0 +1,16 @@
+{
+    "format": "auto",
+    "vocab_size": 4096,
+    "special_tokens": [],
+    "block_size": 256,
+    "n_embd": 512,
+    "n_head": 8,
+    "n_layer": 8,
+    "dropout": 0.1,
+    "batch_size": 64,
+    "max_iters": 10000,
+    "eval_interval": 500,
+    "eval_iters": 50,
+    "learning_rate": 5e-05,
+    "temperature": 0.8
+}
