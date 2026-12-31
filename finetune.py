@@ -26,7 +26,6 @@ def main():
     if model_dir.checkpoint.exists() and not model_dir.base.exists():
         raise SystemExit(f"{model_dir.root} already holds a normally trained model.")
 
-    # first run: copy the base config, with gentler training
     if not model_dir.config_file.exists():
         base_cfg = base_dir.load_config()
         cfg = replace(

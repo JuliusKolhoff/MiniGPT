@@ -14,7 +14,7 @@ def _merge(tokens, pair):
 
 
 class BPE:
-    def __init__(self, vocab, merges, specials):
+    def __init__(self, vocab, merges, specials: list[str]):
         self.vocab = vocab
         self.merges = [tuple(p) for p in merges]
         self.specials = specials
@@ -52,7 +52,7 @@ class BPE:
                     pairs[pair] += count
             if not pairs:
                 break
-            best = max(pairs, key=pairs.get)
+            best = max(pairs, key=lambda p: pairs[p])
             merges.append(best)
             vocab.setdefault(best[0] + best[1], len(vocab))
             for word in words:
