@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import random
 
 import torch
 
@@ -22,6 +23,7 @@ def prepare(model_dir, cfg, tokenizer=None):
                 cfg.format,
                 cfg.vocab_size,
                 cfg.special_tokens,
+                cfg.doc_separator,
                 tokenizer.to_dict() if tokenizer else None,
             ]
         ).encode()
@@ -47,7 +49,16 @@ def prepare(model_dir, cfg, tokenizer=None):
         else:
             text = raw
         texts.append(text)
-    text = "\n".join(texts)
+
+    sep = cfg.doc_separator
+    if sep:
+        docs = [d.strip() for t in texts for d in t.split(sep) if d.strip()]
+        random.Random(42).shuffle(docs)
+        text = "".join(f"{d}{sep}\n" for d in docs)
+        specials.add(sep)
+        print(f"Shuffled {len(docs)} documents")
+    else:
+        text = "\n".join(texts)
 
     model_dir.dataset.parent.mkdir(exist_ok=True)
     model_dir.dataset.write_text(text, encoding="utf-8")

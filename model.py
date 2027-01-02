@@ -89,10 +89,18 @@ class GPTLanguageModel(nn.Module):
         return logits, loss
 
     @torch.no_grad()
-    def generate(self, idx, max_new_tokens, temperature):
+    def generate(self, idx, max_new_tokens, temperature, top_k=40, penalty=1.1):
         self.eval()
         for _ in range(max_new_tokens):
             logits, _ = self(idx[:, -self.block_size :])
-            probs = F.softmax(logits[:, -1, :] / temperature, dim=-1)
+            logits = logits[:, -1, :]
+            # make recently used tokens less likely
+            recent = idx[0, -64:].unique()
+            score = logits[0, recent]
+            logits[0, recent] = torch.where(score > 0, score / penalty, score * penalty)
+            logits = logits / temperature
+            kth = torch.topk(logits, min(top_k, logits.size(-1))).values[:, -1:]
+            logits = logits.masked_fill(logits < kth, float("-inf"))
+            probs = F.softmax(logits, dim=-1)
             idx = torch.cat((idx, torch.multinomial(probs, num_samples=1)), dim=1)
         return idx

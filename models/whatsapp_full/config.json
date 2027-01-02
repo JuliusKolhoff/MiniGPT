@@ -12,5 +12,6 @@
     "eval_interval": 500,
     "eval_iters": 50,
     "learning_rate": 5e-05,
-    "temperature": 0.8
+    "temperature": 0.8,
+    "doc_separator": "<|ende|>"
 }

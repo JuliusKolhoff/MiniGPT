@@ -13,6 +13,7 @@ class Config:
     special_tokens: list = field(
         default_factory=list
     )  # speakers are added automatically
+    doc_separator: str = ""
     # model
     block_size: int = 128
     n_embd: int = 192
