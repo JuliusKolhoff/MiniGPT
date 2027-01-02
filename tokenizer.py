@@ -2,7 +2,9 @@ import json
 import re
 from collections import Counter
 
-WORD_PATTERN = re.compile(r" ?\w+| ?[^\w\s]+|\s")
+# WORD_PATTERN = re.compile(r" ?\w+| ?[^\w\s]+|\s")
+
+WORD_PATTERN = re.compile(r" +(?= )| ?\w+| ?[^\w\s]+|\s")  # allow merged spaces
 
 
 def _merge(tokens, pair):

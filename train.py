@@ -21,6 +21,7 @@ def get_batch(data, cfg):
 
 
 @torch.no_grad()
+@torch.autocast("cuda", dtype=torch.bfloat16, enabled=device == "cuda")
 def estimate_loss(model, splits, cfg):
     model.eval()
     out = {
@@ -74,7 +75,8 @@ def fit(model_dir, cfg, params, tokenizer, weights=None):
                     },
                     model_dir.checkpoint,
                 )
-        _, loss = model(*get_batch(splits["train"], cfg))
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device == "cuda"):
+            _, loss = model(*get_batch(splits["train"], cfg))
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         optimizer.step()
