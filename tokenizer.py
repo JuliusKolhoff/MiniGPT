@@ -1,6 +1,7 @@
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
+from heapq import heapify, heappop, heappush
 
 # WORD_PATTERN = re.compile(r" ?\w+| ?[^\w\s]+|\s")
 
@@ -46,19 +47,36 @@ class BPE:
         for token in [*specials, "<unk>", *alphabet]:
             vocab.setdefault(token, len(vocab))
 
+        freqs = list(counts.values())
+        pairs, where = Counter(), defaultdict(set)  # pair -> indices of words
+        for i, word in enumerate(words):
+            for pair in zip(word, word[1:]):
+                pairs[pair] += freqs[i]
+                where[pair].add(i)
+        heap = [(-c, p) for p, c in pairs.items()]
+        heapify(heap)
+
         merges = []
-        while len(vocab) < vocab_size:
-            pairs = Counter()
-            for word, count in zip(words, counts.values()):
-                for pair in zip(word, word[1:]):
-                    pairs[pair] += count
-            if not pairs:
-                break
-            best = max(pairs, key=lambda p: pairs[p])
+        while len(vocab) < vocab_size and heap:
+            count, best = heappop(heap)
+            if count == 0 or -count != pairs[best]:
+                continue  # outdated heap entry
             merges.append(best)
             vocab.setdefault(best[0] + best[1], len(vocab))
-            for word in words:
+            changed = set()
+            for i in where.pop(best):
+                word, n = words[i], freqs[i]
+                for p in zip(word, word[1:]):
+                    pairs[p] -= n
+                    changed.add(p)
                 _merge(word, best)
+                for p in zip(word, word[1:]):
+                    pairs[p] += n
+                    where[p].add(i)
+                    changed.add(p)
+            for p in changed:
+                if pairs[p] > 0:
+                    heappush(heap, (-pairs[p], p))
         return cls(vocab, merges, specials)
 
     def encode(self, text):

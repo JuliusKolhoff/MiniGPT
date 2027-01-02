@@ -53,8 +53,10 @@ def prepare(model_dir, cfg, tokenizer=None):
     model_dir.dataset.write_text(text, encoding="utf-8")
     tokenizer = tokenizer or BPE.train(text, cfg.vocab_size, sorted(specials))
     tokenizer.save(model_dir.tokenizer)
+    print("Tokenizer train Finished")
     data = torch.tensor(tokenizer.encode(text), dtype=torch.int32)
     torch.save(data, model_dir.data)
+    print("Data encoded")
     model_dir.fingerprint.write_text(fingerprint)
     print(f"{len(data)} tokens, vocabulary of {len(tokenizer)}")
 
